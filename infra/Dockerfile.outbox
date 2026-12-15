@@ -5,10 +5,13 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-COPY pyproject.toml README.md ./
+ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
+    PATH="/opt/venv/bin:$PATH"
+COPY pyproject.toml uv.lock README.md ./
 COPY apps ./apps
 COPY packages ./packages
 
-RUN pip install --no-cache-dir ".[outbox]"
+RUN pip install --no-cache-dir uv==0.13.5 && \
+    uv sync --locked --no-cache --no-editable --no-dev --extra outbox
 
 CMD ["python", "-m", "apps.outbox_worker.main"]

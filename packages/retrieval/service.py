@@ -207,7 +207,7 @@ class PgVectorRetrievalService:
             .limit(limit)
         )
         async with self._sessions() as session:
-            rows = (await session.execute(statement)).all()
+            rows = (await session.execute(statement)).tuples().all()
         return [
             RetrievedChunk(
                 id=chunk.id,

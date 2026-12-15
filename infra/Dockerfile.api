@@ -5,12 +5,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-COPY pyproject.toml README.md ./
+ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
+    PATH="/opt/venv/bin:$PATH"
+COPY pyproject.toml uv.lock README.md ./
 COPY apps ./apps
 COPY packages ./packages
 COPY scripts ./scripts
 
-RUN pip install --no-cache-dir ".[api]" && chmod +x scripts/api-entrypoint.sh
+RUN pip install --no-cache-dir uv==0.13.5 && \
+    uv sync --locked --no-cache --no-editable --no-dev --extra api && chmod +x scripts/api-entrypoint.sh
 
 EXPOSE 8000
 
