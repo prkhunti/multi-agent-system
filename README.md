@@ -3,6 +3,7 @@
 Governed multi-agent supplier-risk review with evidence-backed recommendations,
 durable human approval, and deterministic enterprise actions.
 
+[![CI](https://github.com/prkhunti/multi-agent-system/actions/workflows/ci.yaml/badge.svg)](https://github.com/prkhunti/multi-agent-system/actions/workflows/ci.yaml)
 [![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](pyproject.toml)
 [![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)](infra/docker-compose.yaml)
 [![AWS CDK](https://img.shields.io/badge/AWS-CDK-FF9900?logo=amazonwebservices&logoColor=white)](infra/iac)
@@ -110,6 +111,18 @@ must never weaken a case's data-classification policy.
 Requirements: Docker Desktop or Docker Engine, Docker Compose v2, and `make`. Python, Node.js,
 CDK, and the AWS CLI are not installed or run on the host for project workflows.
 
+[Download the ZIP](https://github.com/prkhunti/multi-agent-system/archive/refs/heads/main.zip)
+and open `multi-agent-system-main`, or clone the project.
+
+```bash
+git clone https://github.com/prkhunti/multi-agent-system.git
+cd multi-agent-system
+```
+
+Use Compose v2 with `--wait` support. This checkout uses the `supplier-assurance`
+Compose project name. When upgrading, set `COMPOSE_PROJECT_NAME` to the previous
+project name if you need to reuse existing volumes.
+
 ```bash
 make env
 make dev-build
@@ -131,11 +144,11 @@ model or cloud calls. Stop it with `Ctrl+C`, or use `make dev-down` from another
 Requirements: Docker Desktop or Docker Engine, Docker Compose v2, and `make`.
 
 ```bash
-make env
-make governance-up
 make smoke
 ```
 
+`make smoke` starts the governed profile and prints `"status": "ok"` on success.
+It also retries the approved call and checks that only one execution was recorded.
 The governed profile starts FastAPI, PostgreSQL with pgvector, Redis, the transactional outbox
 worker, and the approval-gated MCP server. The smoke verifies migrations, retrieval, durable
 pause/resume, review persistence, independent approval, MCP execution, and audit history without

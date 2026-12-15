@@ -89,7 +89,7 @@ shell-api: ## Open a shell inside the API container
 
 .PHONY: test
 test: env ## Run all tests in Docker, including PostgreSQL checkpoint recovery
-	$(COMPOSE) up -d postgres redis
+	$(COMPOSE) up -d --wait postgres redis
 	$(RUN_TEST) \
 		-e LANGGRAPH_STRICT_MSGPACK=true \
 		-e TEST_LANGGRAPH_DATABASE_URL=postgresql://supplier:supplier@postgres:5432/supplier_assurance \
@@ -101,7 +101,7 @@ test-unit: ## Run unit tests in Docker
 
 .PHONY: test-integration
 test-integration: env ## Run integration tests in Docker
-	$(COMPOSE) up -d postgres redis
+	$(COMPOSE) up -d --wait postgres redis
 	$(RUN_TEST) \
 		-e LANGGRAPH_STRICT_MSGPACK=true \
 		-e TEST_LANGGRAPH_DATABASE_URL=postgresql://supplier:supplier@postgres:5432/supplier_assurance \
@@ -109,7 +109,7 @@ test-integration: env ## Run integration tests in Docker
 
 .PHONY: test-checkpoint
 test-checkpoint: env ## Run the PostgreSQL checkpoint restart test in Docker
-	$(COMPOSE) up -d postgres
+	$(COMPOSE) up -d --wait postgres
 	$(RUN_TEST) \
 		-e LANGGRAPH_STRICT_MSGPACK=true \
 		-e TEST_LANGGRAPH_DATABASE_URL=postgresql://supplier:supplier@postgres:5432/supplier_assurance \
@@ -137,7 +137,7 @@ typecheck: ## Run mypy type checks in Docker
 
 .PHONY: governance-up
 governance-up: env ## Start the core stack and MCP governance server
-	$(COMPOSE) --profile governance up -d --build
+	$(COMPOSE) --profile governance up -d --build --wait
 
 .PHONY: governance-down
 governance-down: ## Stop the MCP governance stack

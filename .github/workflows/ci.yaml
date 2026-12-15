@@ -26,6 +26,12 @@ jobs:
       - name: Test
         run: make test
 
+      - name: Exercise the deterministic supplier review, approval and MCP retry
+        run: make smoke
+      - name: Stop test services
+        if: always()
+        run: docker compose -f infra/docker-compose.yaml --profile governance down --volumes
+
   infrastructure:
     runs-on: ubuntu-latest
     steps:

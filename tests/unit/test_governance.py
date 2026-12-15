@@ -113,3 +113,35 @@ async def test_unapproved_action_cannot_execute(risky_supplier_case: SupplierCas
             proposed.id,
             _principal("executor@example.com", Role.EXECUTOR),
         )
+
+
+async def test_receipts_are_isolated_when_tenants_reuse_a_key(
+    risky_supplier_case: SupplierCase,
+) -> None:
+    service = GovernanceService(
+        repository=InMemoryActionRepository(),
+        approval_workflow=LocalApprovalWorkflow(),
+        supplier_system=InMemorySupplierSystem(),
+    )
+    request = ActionProposalRequest(idempotency_key=uuid4())
+    receipts = []
+    for tenant in ("tenant-a", "tenant-b"):
+        case = risky_supplier_case.model_copy(update={"id": uuid4(), "tenant_id": tenant})
+        review = await SupplierReviewWorkflow(DeterministicBackend()).run(case)
+        proposal = await service.propose(
+            supplier_case=case,
+            review=review,
+            request=request,
+            principal=_principal("analyst@example.com", Role.ANALYST, tenant),
+        )
+        await service.decide(
+            action_id=proposal.id,
+            request=ApprovalRequest(decision=ApprovalDecision.APPROVE),
+            principal=_principal("approver@example.com", Role.APPROVER, tenant),
+        )
+        executor = _principal("executor@example.com", Role.EXECUTOR, tenant)
+        receipt = await service.execute(proposal.id, executor)
+        assert receipt.action_id == proposal.id
+        assert await service.execute(proposal.id, executor) == receipt
+        receipts.append(receipt)
+    assert receipts[0].external_reference != receipts[1].external_reference

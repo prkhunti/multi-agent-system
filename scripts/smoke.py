@@ -153,12 +153,14 @@ def main() -> None:
 
     receipt = asyncio.run(_execute_approved_action(action["id"]))
     assert receipt["action_id"] == action["id"]
+    assert asyncio.run(_execute_approved_action(action["id"])) == receipt
     assert receipt["applied_decision"] == approved["arguments"]["decision"]
 
     executed = _request("GET", f"/api/v1/actions/{action['id']}")
     assert executed["status"] == "executed"
 
     audit_events = _request("GET", f"/api/v1/cases/{case_id}/audit-events")
+    assert sum(event["event_type"] == "action.executed" for event in audit_events) == 1
     event_types = {event["event_type"] for event in audit_events}
     assert {
         "case.created",

@@ -70,8 +70,9 @@ class InMemorySupplierSystem:
         idempotency_key: UUID,
         arguments: SupplierDecisionArguments,
     ) -> ExecutionReceipt:
-        """Apply an approved supplier decision once per idempotency key."""
-        existing = self._receipts.get(idempotency_key)
+        """Reuse the receipt for retries of one tenant-scoped action."""
+        # Proposal IDs include the tenant. Different tenants can reuse the same client key.
+        existing = self._receipts.get(action_id)
         if existing is not None:
             return existing
         receipt = ExecutionReceipt(
@@ -80,7 +81,7 @@ class InMemorySupplierSystem:
             applied_decision=arguments.decision,
             executed_at=datetime.now(UTC),
         )
-        self._receipts[idempotency_key] = receipt
+        self._receipts[action_id] = receipt
         return receipt
 
 
@@ -228,6 +229,8 @@ class GovernanceService:
             idempotency_key=action.idempotency_key,
             arguments=action.arguments,
         )
+        if receipt.action_id != action.id or receipt.applied_decision != action.arguments.decision:
+            raise ActionStateError("Supplier receipt does not match the approved action")
         executed = action.model_copy(
             update={
                 "status": ActionStatus.EXECUTED,
