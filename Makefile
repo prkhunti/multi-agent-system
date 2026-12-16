@@ -1,6 +1,8 @@
 COMPOSE     := docker compose -f infra/docker-compose.yaml
 COMPOSE_DEV := docker compose -f infra/docker-compose.yaml \
                               -f infra/docker-compose.dev.yaml
+COMPOSE_QWEN := docker compose --env-file .env -f infra/docker-compose.yaml \
+                               -f infra/docker-compose.qwen.yaml --profile governance
 RUN_TEST    := $(COMPOSE) --profile test run --rm -T --build --no-deps
 RUN_IAC     := $(COMPOSE) --profile tooling run --rm -T --build --no-deps iac
 RUN_IAC_AWS := $(COMPOSE) --profile tooling run --rm -T --build --no-deps \
@@ -133,7 +135,7 @@ format: ## Format Python code with Ruff in Docker
 
 .PHONY: typecheck
 typecheck: ## Run mypy type checks in Docker
-	$(RUN_TEST) test python -m mypy apps packages tests scripts/smoke.py
+	$(RUN_TEST) test python -m mypy apps packages tests scripts
 
 .PHONY: governance-up
 governance-up: env ## Start the core stack and MCP governance server
@@ -146,6 +148,40 @@ governance-down: ## Stop the MCP governance stack
 .PHONY: gateway-up
 gateway-up: env ## Start the isolated LiteLLM gateway profile
 	$(COMPOSE) --profile gateway up -d litellm
+
+PROVIDER ?= deterministic
+export DEMO_PROVIDER := $(PROVIDER)
+export DEMO_MODEL := $(MODEL)
+ifeq ($(PROVIDER),ollama)
+ifneq ($(strip $(MODEL)),)
+demo: export OLLAMA_MODEL := $(MODEL)
+endif
+demo: qwen-model
+DEMO_COMPOSE := $(COMPOSE_QWEN)
+else
+DEMO_COMPOSE := $(COMPOSE)
+endif
+
+.PHONY: demo
+demo: env ## Try a synthetic review without a database (PROVIDER=ollama MODEL=...)
+	$(DEMO_COMPOSE) run --rm -T --build --no-deps -e DEMO_PROVIDER -e DEMO_MODEL \
+		api python -m scripts.demo
+
+.PHONY: qwen-model qwen-up qwen-smoke qwen-down
+qwen-model: env ## Start Ollama and cache the selected local model
+	$(COMPOSE_QWEN) up -d --wait ollama
+	$(COMPOSE_QWEN) exec -T ollama sh -c 'ollama show "$$OLLAMA_MODEL" >/dev/null 2>&1 || ollama pull "$$OLLAMA_MODEL"'
+
+qwen-up: qwen-model ## Start governed review with a local Ollama model
+	$(COMPOSE_QWEN) up -d --wait --build
+
+qwen-smoke: qwen-up ## Verify the governed flow with local Qwen and synthetic documents
+	$(COMPOSE_QWEN) --profile test run --rm -T --build --no-deps \
+		-e API_BASE_URL=http://api:8000 -e MCP_BASE_URL=http://mcp-server:8001/mcp \
+		-e EXPECTED_MODEL_BACKEND=ollama test python scripts/smoke.py
+
+qwen-down: env ## Stop the local model and governance services, preserving data
+	$(COMPOSE_QWEN) down
 
 .PHONY: smoke
 smoke: governance-up ## Exercise the governed API and MCP flow from Docker

@@ -7,26 +7,27 @@ from typing import Any
 from openai import AsyncOpenAI
 
 from packages.model_gateway.base import ModelRequest
+from packages.model_gateway.structured import StructuredBackend
 
 
-class OpenAIResponsesBackend:
+class OpenAIResponsesBackend(StructuredBackend):
     """Generate structured results through the Responses API."""
 
     def __init__(self, *, api_key: str, model: str) -> None:
         if not api_key:
             raise ValueError("OPENAI_API_KEY is required when MODEL_BACKEND=openai")
         self._client: Any = AsyncOpenAI(api_key=api_key)
-        self._model = model
+        self.model = model
 
     @property
     def name(self) -> str:
         """Return the backend identifier without exposing configuration."""
         return "openai-responses"
 
-    async def generate(self, request: ModelRequest) -> str:
+    async def _complete(self, request: ModelRequest) -> str:
         """Generate a strict JSON-schema response."""
         response = await self._client.responses.create(
-            model=self._model,
+            model=self.model,
             instructions=request.system_prompt,
             input=request.user_prompt,
             store=False,

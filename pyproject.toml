@@ -9,6 +9,7 @@ description = "Auditable multi-agent supplier onboarding and third-party risk re
 requires-python = ">=3.12"
 dependencies = [
     "boto3>=1.40,<2",
+    "httpx>=0.28,<1",
     "langchain>=1.0,<2",
     "langgraph>=1.0,<2",
     "openai>=2.0,<3",
@@ -49,7 +50,6 @@ dev = [
     "alembic>=1.16,<2",
     "asyncpg>=0.30,<1",
     "fastapi>=0.116,<1",
-    "httpx>=0.28,<1",
     "langgraph-checkpoint-postgres>=3.1,<4",
     "mangum>=0.19,<1",
     "pgvector>=0.4,<1",

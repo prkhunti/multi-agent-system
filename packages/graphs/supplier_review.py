@@ -45,6 +45,7 @@ class ReviewGraphState(TypedDict):
     findings: Annotated[list[dict[str, Any]], operator.add]
     recommendation: dict[str, Any] | None
     model_backend: str
+    model_id: str | None
     started_at: str
     completed_at: str | None
     require_evidence_confirmation: bool
@@ -107,6 +108,7 @@ class SupplierReviewWorkflow:
                 "findings": [],
                 "recommendation": None,
                 "model_backend": self._backend.name,
+                "model_id": getattr(self._backend, "model", None),
                 "started_at": started_at.isoformat(),
                 "completed_at": None,
                 "require_evidence_confirmation": require_evidence_confirmation,
@@ -137,7 +139,10 @@ class SupplierReviewWorkflow:
         confirmation: EvidenceConfirmation,
     ) -> ReviewExecution:
         """Resume an interrupted execution with a schema-valid analyst response."""
-        current = await self.get_execution(supplier_case, execution_id)
+        config = self._config(execution_id)
+        snapshot = await self._graph.aget_state(config)
+        self._validate_scope(snapshot.values, supplier_case, execution_id)
+        current = self._execution_from_snapshot(snapshot)
         if current.status in {
             ReviewExecutionStatus.COMPLETED,
             ReviewExecutionStatus.CANCELLED,
@@ -148,7 +153,14 @@ class SupplierReviewWorkflow:
                 f"Review execution {execution_id} is not awaiting analyst input"
             )
 
-        config = self._config(execution_id)
+        # Do not forward a paused review to a newly configured provider or model.
+        if confirmation.decision == EvidenceConfirmationDecision.CONFIRM and (
+            snapshot.values["model_backend"] != self._backend.name
+            or snapshot.values.get("model_id") != getattr(self._backend, "model", None)
+        ):
+            raise ReviewExecutionStateError(
+                "Review model changed. Restore the previous configuration or start a new review."
+            )
         await self._graph.ainvoke(
             Command(resume=confirmation.model_dump(mode="json")),
             config,
@@ -205,11 +217,10 @@ class SupplierReviewWorkflow:
         request = ReviewInterrupt(
             question="Confirm that the specialist evidence is sufficient for synthesis.",
             finding_count=len(findings),
+            findings=findings,
             categories=sorted({item.category for item in findings}, key=lambda item: item.value),
         )
-        response = EvidenceConfirmation.model_validate(
-            interrupt(request.model_dump(mode="json"))
-        )
+        response = EvidenceConfirmation.model_validate(interrupt(request.model_dump(mode="json")))
         cancelled = response.decision is EvidenceConfirmationDecision.REJECT
         return {
             "evidence_confirmation": response.model_dump(mode="json"),
@@ -258,9 +269,9 @@ class SupplierReviewWorkflow:
         findings = FindingBatch.model_validate_json(raw).findings
         review_namespace = UUID(state["execution_id"])
         return [
-            finding.model_copy(
-                update={"id": uuid5(review_namespace, str(finding.id))}
-            ).model_dump(mode="json")
+            finding.model_copy(update={"id": uuid5(review_namespace, str(finding.id))}).model_dump(
+                mode="json"
+            )
             for finding in findings
         ]
 

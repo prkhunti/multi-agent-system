@@ -1,0 +1,29 @@
+services:
+  api:
+    environment:
+      MODEL_BACKEND: ollama
+      OLLAMA_BASE_URL: http://ollama:11434
+      OLLAMA_MODEL: &model ${OLLAMA_MODEL:-qwen2.5:1.5b-instruct}
+      EMBEDDING_BACKEND: deterministic
+      APPROVAL_WORKFLOW_BACKEND: local
+  test:
+    environment:
+      EXPECTED_OLLAMA_MODEL: *model
+  outbox-worker:
+    environment:
+      APPROVAL_WORKFLOW_BACKEND: local
+  ollama:
+    image: ollama/ollama:0.32.3
+    environment:
+      OLLAMA_NO_CLOUD: "1"
+      OLLAMA_MODEL: *model
+    volumes:
+      - ollama-data:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  ollama-data:

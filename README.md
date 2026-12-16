@@ -18,9 +18,13 @@ The central design rule is simple: **the AI recommends; deterministic services a
 execute**. A separate human approver controls consequential actions, and the MCP execution tool
 reloads approved arguments from PostgreSQL instead of accepting model-supplied write parameters.
 
+Try the [free local Qwen demo](#run-local-qwen) with Docker or
+[choose another model](#configure-live-providers). The default uses offline rules.
+
 The repository includes:
 
 - a deterministic, credential-free backend for local development and CI;
+- local Qwen through Ollama with no API key or per-request fees;
 - native OpenAI Responses and Amazon Bedrock Converse adapters;
 - an isolated LiteLLM gateway option for centrally managed model routing;
 - separate AWS demo and production CDK stacks with explicit cost and durability boundaries.
@@ -99,17 +103,18 @@ messages, and checkpoints.
 | Provider | Credential | Intended use |
 | --- | --- | --- |
 | Deterministic | None | Offline development, tests, CI, and repeatable demonstrations |
+| Ollama | None | Qwen or another local instruction model that supports JSON schema output |
 | OpenAI Responses | `OPENAI_API_KEY` | Native hosted model generation |
 | Amazon Bedrock | AWS credentials | Converse generation and Titan embeddings |
 | LiteLLM | Gateway configuration | Isolated logical-model routing through a trusted proxy |
 
-Provider availability is configuration-driven. Live providers are opt-in, and provider fallback
-must never weaken a case's data-classification policy.
+A demo can select its own provider and model. The API uses the operator's configuration
+for all cases. Live models are opt-in. A failed request stops the review without switching providers.
 
 ## Quick Start: Credential-Free Docker Stack
 
-Requirements: Docker Desktop or Docker Engine, Docker Compose v2, and `make`. Python, Node.js,
-CDK, and the AWS CLI are not installed or run on the host for project workflows.
+Install Docker Desktop or Docker Engine with Docker Compose v2 and Make. On Windows,
+use WSL with Docker integration. The application and its dependencies run in containers.
 
 [Download the ZIP](https://github.com/prkhunti/multi-agent-system/archive/refs/heads/main.zip)
 and open `multi-agent-system-main`, or clone the project.
@@ -123,12 +128,18 @@ Use Compose v2 with `--wait` support. This checkout uses the `supplier-assurance
 Compose project name. When upgrading, set `COMPOSE_PROJECT_NAME` to the previous
 project name if you need to reuse existing volumes.
 
+For a synthetic draft with offline rules, run `make demo`. It creates `.env` from
+[the example](.env.example) if missing and prints JSON marked `requires_human_review`.
+This command needs no database. For a live local model, skip ahead to [Run Local Qwen](#run-local-qwen).
+
+To explore the API with hot reload, run the following commands.
+
 ```bash
 make env
 make dev-build
 ```
 
-Open:
+Once the services are ready, open these URLs.
 
 | Service | URL |
 | --- | --- |
@@ -139,9 +150,50 @@ The API, PostgreSQL, Redis, and outbox worker run in containers. The API uses ho
 source tree is bind-mounted. The default model remains deterministic, so this path makes no live
 model or cloud calls. Stop it with `Ctrl+C`, or use `make dev-down` from another terminal.
 
+## Run Local Qwen
+
+From the [downloaded or cloned project](#quick-start-credential-free-docker-stack),
+start Docker and stop any existing Supplier Assurance stack. The first run downloads
+the Docker images and about 1 GB of model weights. Allow a few minutes for CPU inference.
+No host Ollama installation, API key or paid model service is required.
+
+### Try a draft
+
+```bash
+make demo PROVIDER=ollama MODEL=qwen2.5:1.5b-instruct
+```
+
+The demo sends three synthetic passages to the local model and prints a draft.
+Check the `model`, the evidence for each finding and the suggested decision. The demo
+cannot approve a supplier or execute tools. Substitute another local Ollama tag in
+`MODEL` to compare results. This override applies only to the demo.
+
+### Run the full review
+
+```bash
+make qwen-smoke
+```
+
+This starts the [governed stack](#complete-governed-docker-flow) with Ollama, local
+approval and deterministic embeddings. It creates a synthetic case, checks the selected
+tag and the cited passages, simulates analyst confirmation and independent approval,
+then retries the approved MCP call. The test verifies that exactly one execution was
+recorded. The supplier adapter simulates the external write.
+
+Successful output includes `"status": "ok"`, `"model_backend": "ollama"`,
+`"model": "qwen2.5:1.5b-instruct"` and `"action_status": "executed"` with default settings.
+The model's wording, severity and recommendation can vary.
+
+Use `make qwen-up` to start the API without creating a case. Open
+[the API documentation](http://localhost:8000/docs) to [review your own case](#review-and-approve-a-supplier).
+Set `OLLAMA_MODEL` in `.env` or pass `OLLAMA_MODEL=<local-tag>` to `make qwen-up`
+or `make qwen-smoke` to change the service model. The bundled Ollama server uses the
+internal Docker network with cloud inference disabled. Stop it after either example with
+`make qwen-down`. This stops the project stack and retains the model cache and database.
+
 ## Complete Governed Docker Flow
 
-Requirements: Docker Desktop or Docker Engine, Docker Compose v2, and `make`.
+Use the default example settings for the offline workflow. If the Qwen stack is running, stop it first with `make qwen-down`.
 
 ```bash
 make smoke
@@ -215,9 +267,10 @@ POST /api/v1/cases/{case_id}/review-executions
 }
 ```
 
-The response contains an opaque `execution_id` and an `awaiting_input` interrupt. The analyst can
-inspect it with `GET /api/v1/cases/{case_id}/review-executions/{execution_id}` and resume the same
-checkpoint with:
+The response contains an `execution_id` and an `awaiting_input` interrupt. Inspect
+`interrupt.findings`, including the source titles and quotations, before confirming.
+Use `GET /api/v1/cases/{case_id}/review-executions/{execution_id}` to reload the pause.
+Use `reject` to cancel if the evidence is insufficient. To confirm, send the following request.
 
 ```text
 POST /api/v1/cases/{case_id}/review-executions/{execution_id}/resume
@@ -237,29 +290,52 @@ principal carrying the `approver` role must POST a decision to
 
 ## Configure Live Providers
 
-Copy `.env.example` to `.env` with `make env`, then set `MODEL_BACKEND` to `openai`, `bedrock`,
-or `litellm`. The default remains `deterministic`.
+For a one-off draft use `make demo PROVIDER=... MODEL=...`. The demo defaults to
+`deterministic` even when the API has a live provider configured. Omit `MODEL` to
+use the provider's configured model. Set credentials only in your untracked `.env`
+or through the appropriate credential provider.
 
-- OpenAI requires `OPENAI_API_KEY` and uses the native Responses API adapter.
-- Bedrock requires AWS credentials and `BEDROCK_MODEL_ID` and uses Converse.
-- LiteLLM requires a reachable proxy and a configured logical model alias.
+| Provider | Demo command | Model setting |
+| --- | --- | --- |
+| Offline rules | `make demo` | None |
+| Local Ollama | `make demo PROVIDER=ollama MODEL=qwen2.5:1.5b-instruct` | `OLLAMA_MODEL` |
+| OpenAI Responses | `make demo PROVIDER=openai` | `OPENAI_MODEL` |
+| Bedrock Converse | `make demo PROVIDER=bedrock` | `BEDROCK_MODEL_ID` |
+| LiteLLM proxy | `make demo PROVIDER=litellm MODEL=supplier-review` | `MODEL_ALIAS` |
 
-LiteLLM runs under the opt-in `gateway` Compose profile and is intentionally not installed into
-the application environment: the proxy currently carries its own MCP dependency line, while this
-project targets the current MCP v2 SDK. Set a non-empty LITELLM_MASTER_KEY and
-LITELLM_BEDROCK_MODEL before starting it with `make gateway-up`.
+For the API, run `make env`, edit `MODEL_BACKEND` and its model setting in `.env`,
+then run `make governance-up` to apply the configuration. Use `make qwen-up` for
+bundled Ollama. That command sets the provider and internal endpoint for you.
+[Health](http://localhost:8000/health) reports the configured backend and, for
+Ollama, the model tag. Run a review to verify that the model responds.
 
-Live-provider promotion requires the evaluation suite to pass for the exact model and prompt
-version. Provider fallback is never allowed to weaken a case's data-classification policy.
+- **Ollama** supports local tags. To use your own server, set `MODEL_BACKEND=ollama`
+  and `OLLAMA_BASE_URL` to a trusted address reachable from the API container.
+  Inside Docker, `127.0.0.1` points to the container itself.
+- **OpenAI** requires `OPENAI_API_KEY` and a model available to your account with
+  structured output support through the Responses API.
+- **Bedrock** requires AWS credentials available to the container, `AWS_REGION` and
+  a model ID enabled for Converse in that region.
+- **LiteLLM** requires a reachable Responses-compatible proxy, an alias and a proxy key.
+  For the included proxy, set `LITELLM_MASTER_KEY`, `LITELLM_BEDROCK_MODEL` and AWS
+  credentials, then run `make gateway-up`. Set `LITELLM_BASE_URL=http://litellm:4000/v1`
+  and `LITELLM_API_KEY` to a valid proxy key before starting the API.
+
+The selected endpoint receives case details, document passages and titles during review,
+then specialist findings and any analyst confirmation during synthesis. Check data-sharing
+rules and charges before enabling external inference. A paused review cannot be confirmed
+after switching provider or model ID. Restore the original settings or start a fresh review.
 
 ## Environment Variables
 
 | Variable | Required | Purpose |
 | --- | --- | --- |
-| `MODEL_BACKEND` | Yes | `deterministic`, `openai`, `bedrock`, or `litellm` |
-| `OPENAI_API_KEY` | For OpenAI | Server-side OpenAI credential |
+| `MODEL_BACKEND` | No | `deterministic` by default, or `ollama`, `openai`, `bedrock` or `litellm` |
+| `OLLAMA_MODEL` | No | Defaults to `qwen2.5:1.5b-instruct` |
+| `OLLAMA_BASE_URL` | Custom server | Ollama base URL without `/api/chat` |
+| `OPENAI_API_KEY`, `OPENAI_MODEL` | For OpenAI | Server-side credential and model ID |
 | `BEDROCK_MODEL_ID` | For Bedrock | Bedrock Converse model identifier |
-| `LITELLM_BASE_URL` | For LiteLLM | Trusted gateway endpoint |
+| `LITELLM_BASE_URL`, `LITELLM_API_KEY`, `MODEL_ALIAS` | For LiteLLM | Trusted gateway endpoint, key and alias |
 | `DATABASE_URL` | For PostgreSQL | SQLAlchemy async database URL |
 | `CHECKPOINT_BACKEND` | No | `memory` or `postgres` LangGraph checkpoints |
 | `AUTH_MODE` | Yes | Development headers or OIDC token validation |
@@ -289,7 +365,18 @@ for the transport-free MCP protocol test. `make iac-test` executes CDK assertion
 checks in the Node tooling container. Migrations, formatting, smoke checks, and CDK commands also
 run in containers.
 
-Run `make help` for the complete command list.
+Regular CI runs the offline draft and governed smoke test. The manual
+[Local Qwen review workflow](https://github.com/prkhunti/multi-agent-system/actions/workflows/qwen.yaml)
+runs the live Docker demo and approval flow with synthetic data. Run `make help` for the command list.
+
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| Port conflict | Stop other stacks using ports 8000, 8001, 6379 or 55432 before starting the service. |
+| Ollama pull or startup fails | Check disk space and the model tag. Run `docker compose --env-file .env -f infra/docker-compose.yaml -f infra/docker-compose.qwen.yaml logs ollama`. |
+| Review returns HTTP 502 | Check provider availability, credentials and schema support. Use shorter excerpts if the prompt is too large. |
+| Resume returns HTTP 409 after switching models | Restore the original provider and model, or restart the review with a new idempotency key. |
 
 ## Repository Structure
 
@@ -458,6 +545,14 @@ Follow the strict deployment instructions in
 - production: intentionally billable, durable, private, Multi-AZ, and AgentCore-enabled.
 
 ## Status And Limitations
+
+- Each live specialist reports at most one risk. Vendor documents are split into
+  passages of up to 1,000 characters and ranked by domain keywords. The application
+  copies the selected passage directly from the source. A person must still check
+  relevance and look for omitted risks. High or critical findings block a live
+  `approve` recommendation.
+- Ollama accepts up to 6,000 UTF-8 bytes per serialized user prompt, including case
+  metadata. Use short excerpts. Larger requests fail explicitly.
 
 - Supplier Assurance Copilot is a portfolio/reference implementation, not a deployed production
   supplier-management or third-party-risk service.

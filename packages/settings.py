@@ -9,6 +9,8 @@ from urllib.parse import quote_plus
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+ModelProvider = Literal["deterministic", "ollama", "openai", "bedrock", "litellm"]
+
 
 class Settings(BaseSettings):
     """Runtime configuration loaded from environment variables."""
@@ -27,7 +29,9 @@ class Settings(BaseSettings):
     oidc_algorithm: Literal["RS256", "ES256"] = "RS256"
 
     # -- Model routing ---------------------------------------------------------
-    model_backend: Literal["deterministic", "openai", "bedrock", "litellm"] = "deterministic"
+    model_backend: ModelProvider = "deterministic"
+    ollama_base_url: str = "http://127.0.0.1:11434"
+    ollama_model: str = "qwen2.5:1.5b-instruct"
     model_alias: str = "supplier-review"
     openai_api_key: str = ""
     openai_model: str = "gpt-5.6-terra"

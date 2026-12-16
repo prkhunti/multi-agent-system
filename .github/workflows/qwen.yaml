@@ -1,0 +1,21 @@
+name: Local Qwen review
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  local-qwen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select a model for an isolated synthetic draft
+        run: make demo PROVIDER=ollama MODEL=qwen2.5:1.5b-instruct
+      - name: Review a synthetic supplier with local Qwen
+        run: make qwen-smoke
+      - name: Stop Qwen stack
+        if: always()
+        run: make qwen-down

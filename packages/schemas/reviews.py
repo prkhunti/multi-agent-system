@@ -137,6 +137,7 @@ class ReviewInterrupt(BaseModel):
     question: str
     finding_count: int = Field(ge=0)
     categories: list[RiskCategory]
+    findings: list[Finding] = Field(default_factory=list)
 
 
 class ReviewExecution(BaseModel):

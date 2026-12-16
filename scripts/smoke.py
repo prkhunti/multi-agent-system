@@ -1,4 +1,4 @@
-"""Exercise the running Supplier Assurance API without external model calls."""
+"""Exercise the running Supplier Assurance API using synthetic evidence."""
 
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ def _request(
         headers=request_headers,
         method=method,
     )
-    with urlopen(request, timeout=30) as response:  # noqa: S310 - fixed local smoke target
+    with urlopen(request, timeout=360) as response:  # noqa: S310 - fixed local smoke target
         return json.load(response)
 
 
@@ -64,11 +64,13 @@ def _wait_for_workflow_reference(action_id: str, timeout_seconds: float = 15) ->
 def main() -> None:
     """Run one synthetic supplier case through review and governed execution."""
     health = _request("GET", "/health")
-    assert health == {
-        "status": "ok",
-        "model_backend": "deterministic",
-        "repository_backend": "postgres",
-    }
+    backend = os.getenv("EXPECTED_MODEL_BACKEND", "deterministic")
+    assert backend in {"ollama", "deterministic"}
+    assert health["status"] == "ok"
+    assert health["model_backend"] == backend
+    assert health["repository_backend"] == "postgres"
+    if backend == "ollama":
+        assert health["model"] == os.environ["EXPECTED_OLLAMA_MODEL"]
 
     supplier_case = _request(
         "POST",
@@ -85,14 +87,18 @@ def main() -> None:
                     "title": "Master services agreement",
                     "content": "# Liability\nThe customer accepts unlimited liability.",
                 },
+                {
+                    "title": "Financial statement",
+                    "content": "# Solvency\nA going concern uncertainty exists.",
+                },
             ],
         },
     )
     case_id = supplier_case["id"]
 
     index_result = _request("POST", f"/api/v1/cases/{case_id}/documents/index")
-    assert index_result["document_count"] == 2
-    assert index_result["chunk_count"] >= 2
+    assert index_result["document_count"] == 3
+    assert index_result["chunk_count"] >= 3
 
     query = quote("shared administrator credentials")
     evidence = _request("GET", f"/api/v1/cases/{case_id}/evidence/search?query={query}")
@@ -114,6 +120,14 @@ def main() -> None:
         f"/api/v1/cases/{case_id}/review-executions/{execution_id}",
     )
     assert recovered == execution
+    findings = recovered["interrupt"]["findings"]
+    assert findings and len(findings) == recovered["interrupt"]["finding_count"]
+    sources = {d["title"]: d["content"] for d in supplier_case["documents"]}
+    for finding in findings:
+        if backend == "ollama":
+            assert finding["evidence"]
+        for citation in finding["evidence"]:
+            assert citation["quote"] in sources[citation["document_title"]]
     execution = _request(
         "POST",
         f"/api/v1/cases/{case_id}/review-executions/{execution_id}/resume",
@@ -128,6 +142,8 @@ def main() -> None:
     assert latest_review["review_id"] == review["review_id"]
     assert latest_review["case_id"] == case_id
     assert latest_review["findings"]
+    assert latest_review["model_backend"] == backend
+    assert {f["id"] for f in latest_review["findings"]} == {f["id"] for f in findings}
 
     action = _request(
         "POST",
@@ -153,9 +169,9 @@ def main() -> None:
 
     receipt = asyncio.run(_execute_approved_action(action["id"]))
     assert receipt["action_id"] == action["id"]
-    assert asyncio.run(_execute_approved_action(action["id"])) == receipt
     assert receipt["applied_decision"] == approved["arguments"]["decision"]
 
+    assert asyncio.run(_execute_approved_action(action["id"])) == receipt
     executed = _request("GET", f"/api/v1/actions/{action['id']}")
     assert executed["status"] == "executed"
 
@@ -180,6 +196,9 @@ def main() -> None:
                 "execution_id": execution_id,
                 "review_id": review["review_id"],
                 "action_id": action["id"],
+                "model_backend": backend,
+                **({"model": health["model"]} if backend == "ollama" else {}),
+                "findings": len(latest_review["findings"]),
                 "action_status": executed["status"],
                 "workflow_reference": action["workflow_execution_arn"],
                 "external_reference": receipt["external_reference"],
